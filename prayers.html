@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Makkah Adhan & Prayer Tracker</title>
+  <style>
+    :root {
+      --bg: #0b131e;
+      --card: #132032;
+      --card-border: #1e324d;
+      --accent: #d4af37;
+      --accent-soft: rgba(212, 175, 55, 0.15);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --passed: #475569;
+      --success: #10b981;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 440px;
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .header {
+      text-align: center;
+      border-bottom: 1px solid var(--card-border);
+      padding-bottom: 18px;
+      margin-bottom: 18px;
+    }
+
+    .badge {
+      display: inline-block;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      font-size: 1.45rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .dates {
+      font-size: 0.88rem;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .clock-box {
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 14px;
+      text-align: center;
+      margin-bottom: 18px;
+    }
+
+    .makkah-time {
+      font-size: 1.85rem;
+      font-weight: 700;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .next-info {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    button {
+      flex: 1;
+      padding: 11px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--card-border);
+      background: #192a42;
+      color: var(--text);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    button:hover {
+      border-color: var(--accent);
+    }
+
+    button.active {
+      background: var(--accent);
+      color: #0b131e;
+      border-color: var(--accent);
+    }
+
+    .prayer-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .prayer-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 16px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      transition: all 0.25s ease;
+    }
+
+    .prayer-item.next {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .prayer-item.passed {
+      opacity: 0.55;
+      background: rgba(0, 0, 0, 0.2);
+    }
+
+    .prayer-item.passed .prayer-name,
+    .prayer-item.passed .prayer-time {
+      text-decoration: line-through;
+      color: var(--passed);
+    }
+
+    .prayer-name {
+      font-weight: 600;
+      font-size: 1rem;
+    }
+
+    .prayer-time {
+      font-weight: 700;
+      font-size: 1.05rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .footer {
+      margin-top: 16px;
+      text-align: center;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .status-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      margin-right: 6px;
+    }
+
+    .status-dot.on {
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div class="badge">Makkah • Umm al-Qura</div>
+      <h1>Adhan Times</h1>
+      <div class="dates" id="dateDisplay">Loading Makkah dates...</div>
+    </div>
+
+    <div class="clock-box">
+      <div class="makkah-time" id="makkahClock">--:--:--</div>
+      <div class="next-info" id="nextPrayerInfo">Calculating next prayer...</div>
+    </div>
+
+    <div class="controls">
+      <button id="notifBtn">🔔 Enable Notifications</button>
+      <button id="testBtn">🔊 Test Alert</button>
+    </div>
+
+    <div class="prayer-list" id="prayerList"></div>
+
+    <div class="footer">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Notifications off • Auto-refreshes every 2h</span>
+    </div>
+  </div>
+
+  <script>
+    const PRAYERS = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"];
+    const MAKKAH_TZ = "Asia/Riyadh";
+    let todayTimings = null;
+    let currentMakkahDateStr = "";
+    let notificationsEnabled = false;
+    let wakeLock = null;
+
+    // Track already-fired notifications in localStorage so reloads don't duplicate alerts
+    const firedAlerts = new Set(JSON.parse(localStorage.getItem("firedAdhanAlerts") || "[]"));
+
+    function saveFiredAlert(key) {
+      firedAlerts.add(key);
+      // Keep storage small
+      const arr = Array.from(firedAlerts).slice(-50);
+      localStorage.setItem("firedAdhanAlerts", JSON.stringify(arr));
+    }
+
+    // Get current Date parts strictly in Makkah timezone (Asia/Riyadh, UTC+3)
+    function getMakkahNow() {
+      const now = new Date();
+      const formatter = new Intl.DateTimeFormat("en-GB", {
+        timeZone: MAKKAH_TZ,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false
+      });
+
+      const parts = {};
+      for (const p of formatter.formatToParts(now)) {
+        parts[p.type] = p.value;
+      }
+
+      const hour = parts.hour === "24" ? 0 : parseInt(parts.hour, 10);
+      const minute = parseInt(parts.minute, 10);
+      const second = parseInt(parts.second, 10);
+
+      return {
+        dateKey: `${parts.year}-${parts.month}-${parts.day}`,
+        apiDate: `${parts.day}-${parts.month}-${parts.year}`,
+        hour,
+        minute,
+        second,
+        totalSeconds: hour * 3600 + minute * 60 + second,
+        formattedClock: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}`
+      };
+    }
+
+    function parseTimeToSeconds(hhmm) {
+      const clean = hhmm.split(" ")[0];
+      const [h, m] = clean.split(":").map(Number);
+      return h * 3600 + m * 60;
+    }
+
+    // Play a pleasant synthesized chime via Web Audio API (no external mp3 required)
+    function playChime(isAdhanNow = true) {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const notes = isAdhanNow ? [523.25, 659.25, 783.99, 1046.5] : [587.33, 440.0];
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.22);
+          gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + idx * 0.22 + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + idx * 0.22 + 0.65);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + idx * 0.22);
+          osc.stop(ctx.currentTime + idx * 0.22 + 0.7);
+        });
+      } catch (e) {
+        console.warn("Audio blocked until user interacts with page:", e);
+      }
+    }
+
+    function triggerNotification(title, body, isAdhanNow) {
+      playChime(isAdhanNow);
+      if ("Notification" in window && Notification.permission === "granted") {
+        new Notification(title, {
+          body,
+          tag: title,
+          renotify: true
+        });
+      }
+    }
+
+    // Fetch Makkah prayer timings using Method 4 (Umm al-Qura University, Makkah)
+    async function fetchMakkahTimings() {
+      const mNow = getMakkahNow();
+      currentMakkahDateStr = mNow.dateKey;
+
+      try {
+        const url = `https://api.aladhan.com/v1/timingsByCity/${mNow.apiDate}?city=Makkah&country=Saudi%20Arabia&method=4`;
+        const res = await fetch(url);
+        const json = await res.json();
+
+        if (json.code === 200) {
+          todayTimings = json.data.timings;
+          const greg = json.data.date.readable;
+          const hijri = json.data.date.hijri;
+          document.getElementById("dateDisplay").innerHTML =
+            `${greg} &bull; ${hijri.day} ${hijri.month.en} ${hijri.year} AH`;
+          renderPrayers();
+        }
+      } catch (err) {
+        document.getElementById("dateDisplay").textContent =
+          "Network error loading Makkah timings. Retrying...";
+      }
+    }
+
+    function renderPrayers() {
+      if (!todayTimings) return;
+
+      const mNow = getMakkahNow();
+      const listEl = document.getElementById("prayerList");
+      listEl.innerHTML = "";
+
+      let nextPrayer = null;
+      let minDiff = Infinity;
+
+      PRAYERS.forEach((name) => {
+        const rawTime = todayTimings[name].split(" ")[0];
+        const prayerSec = parseTimeToSeconds(rawTime);
+        const diff = prayerSec - mNow.totalSeconds;
+
+        if (diff > 0 && diff < minDiff) {
+          minDiff = diff;
+          nextPrayer = { name, time: rawTime, diff };
+        }
+      });
+
+      PRAYERS.forEach((name) => {
+        const rawTime = todayTimings[name].split(" ")[0];
+        const prayerSec = parseTimeToSeconds(rawTime);
+        const isPassed = mNow.totalSeconds >= prayerSec;
+        const isNext = nextPrayer && nextPrayer.name === name;
+
+        const item = document.createElement("div");
+        item.className = `prayer-item${isPassed ? " passed" : ""}${isNext ? " next" : ""}`;
+        item.innerHTML = `
+          <span class="prayer-name">${name}</span>
+          <span class="prayer-time">${rawTime}</span>
+        `;
+        listEl.appendChild(item);
+      });
+
+      const nextInfoEl = document.getElementById("nextPrayerInfo");
+      if (nextPrayer) {
+        const hrs = Math.floor(nextPrayer.diff / 3600);
+        const mins = Math.floor((nextPrayer.diff % 3600) / 60);
+        const secs = nextPrayer.diff % 60;
+        nextInfoEl.textContent = `Next: ${nextPrayer.name} in ${hrs}h ${mins}m ${secs}s`;
+      } else {
+        nextInfoEl.textContent = "All prayers for today in Makkah have passed";
+      }
+    }
+
+    function tick() {
+      const mNow = getMakkahNow();
+      document.getElementById("makkahClock").textContent = `${mNow.formattedClock} (Makkah)`;
+
+      // Re-fetch if midnight passed in Makkah
+      if (currentMakkahDateStr && mNow.dateKey !== currentMakkahDateStr) {
+        fetchMakkahTimings();
+        return;
+      }
+
+      if (!todayTimings) return;
+
+      renderPrayers();
+
+      // Check notification triggers every second
+      PRAYERS.forEach((name) => {
+        const rawTime = todayTimings[name].split(" ")[0];
+        const prayerSec = parseTimeToSeconds(rawTime);
+        const oneHourBeforeSec = prayerSec - 3600;
+
+        // 1) 1 Hour Before Adhan (within a 5-second window in case of browser timer throttling)
+        const preKey = `${mNow.dateKey}-${name}-1hr`;
+        if (
+          mNow.totalSeconds >= oneHourBeforeSec &&
+          mNow.totalSeconds <= oneHourBeforeSec + 5 &&
+          !firedAlerts.has(preKey)
+        ) {
+          saveFiredAlert(preKey);
+          triggerNotification(
+            `1 Hour Until ${name} (Makkah)`,
+            `${name} Adhan in Makkah will be at ${rawTime}.`,
+            false
+          );
+        }
+
+        // 2) Exact Adhan Time
+        const nowKey = `${mNow.dateKey}-${name}-now`;
+        if (
+          mNow.totalSeconds >= prayerSec &&
+          mNow.totalSeconds <= prayerSec + 5 &&
+          !firedAlerts.has(nowKey)
+        ) {
+          saveFiredAlert(nowKey);
+          triggerNotification(
+            `It is time for ${name} Adhan (Makkah)`,
+            `Makkah time is now ${rawTime}.`,
+            true
+          );
+        }
+      });
+    }
+
+    // Request notification permission & optional Screen Wake Lock for reliable mobile alerts
+    async function enableNotifications() {
+      if (!("Notification" in window)) {
+        alert("This browser does not support system notifications.");
+        return;
+      }
+
+      const permission = await Notification.requestPermission();
+      const btn = document.getElementById("notifBtn");
+      const dot = document.getElementById("statusDot");
+      const statusText = document.getElementById("statusText");
+
+      if (permission === "granted") {
+        notificationsEnabled = true;
+        btn.textContent = "✅ Alerts Active";
+        btn.classList.add("active");
+        dot.classList.add("on");
+        statusText.textContent = "Alerts active (1h prior + Adhan) • Refreshes every 2h";
+
+        // Keep screen awake on Android if supported so timers don't sleep
+        if ("wakeLock" in navigator) {
+          try {
+            wakeLock = await navigator.wakeLock.request("screen");
+          } catch (_) {}
+        }
+      } else {
+        statusText.textContent = "Permission blocked • Enable notifications in browser settings";
+      }
+    }
+
+    document.getElementById("notifBtn").addEventListener("click", enableNotifications);
+    document.getElementById("testBtn").addEventListener("click", () => {
+      triggerNotification(
+        "Test: Makkah Adhan Alert",
+        "Notifications and chime are working properly.",
+        true
+      );
+    });
+
+    // Reflect existing permission state on load
+    if ("Notification" in window && Notification.permission === "granted") {
+      notificationsEnabled = true;
+      document.getElementById("notifBtn").textContent = "✅ Alerts Active";
+      document.getElementById("notifBtn").classList.add("active");
+      document.getElementById("statusDot").classList.add("on");
+      document.getElementById("statusText").textContent =
+        "Alerts active (1h prior + Adhan) • Refreshes every 2h";
+    }
+
+    // Initial load, 1-second UI/alert ticker, and 2-hour API refresh
+    fetchMakkahTimings();
+    setInterval(tick, 1000);
+    setInterval(fetchMakkahTimings, 2 * 60 * 60 * 1000);
+  </script>
+</body>
+</html>
