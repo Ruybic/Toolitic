@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Audio Tagger</title>
+<style>
+:root{--bg:#d8d8d0;--fg:#111;--box:#f4f4ee;--line:#111;--btn:#c8c8c0;--link:#00c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1a1a18;--fg:#e8e8e0;--box:#262622;--line:#e8e8e0;--btn:#3a3a35;--link:#8af}}
+:root[data-theme="dark"]{--bg:#1a1a18;--fg:#e8e8e0;--box:#262622;--line:#e8e8e0;--btn:#3a3a35;--link:#8af}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{background:var(--bg);color:var(--fg);font:17px/1.4 Georgia,"Times New Roman",serif;margin:0;padding:14px;max-width:640px}
+h1{font-size:26px;margin:0 0 4px;border-bottom:3px double var(--line)}
+p{margin:6px 0 12px}
+.row{background:var(--box);border:2px solid var(--line);padding:10px;margin:12px 0}
+.name{font-weight:bold;word-break:break-all}
+.cover{display:flex;gap:10px;align-items:center;margin:8px 0}
+.thumb{width:84px;height:84px;object-fit:cover;border:1px solid var(--line)}
+.none{width:84px;height:84px;border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;font-size:13px;text-align:center}
+button{font:inherit;background:var(--btn);color:var(--fg);border:2px outset var(--line);padding:4px 10px;margin:4px 4px 0 0;cursor:pointer}
+button:active{border-style:inset}
+input[type=text]{font:inherit;width:100%;box-sizing:border-box;padding:4px;border:2px inset var(--line);background:var(--box);color:var(--fg)}
+label{display:block;margin-top:8px}
+.st{font-size:14px;margin-top:6px}
+hr{border:0;border-top:1px solid var(--line)}
+#all{display:none;font-weight:bold}
+</style>
+</head>
+<body>
+<h1>AUDIO TAGGER</h1>
+<p>Pick your recordings (MP3, M4A, AAC). Set a cover image and a doctor name, then download. File names are never changed.</p>
+<input type="file" id="pick" multiple accept="audio/*,.mp3,.m4a,.aac,.mp4">
+<div id="list"></div>
+<button id="all">DOWNLOAD ALL</button>
+
+<script>
+const te=new TextEncoder(),u32=(b,o)=>(b[o]<<24|b[o+1]<<16|b[o+2]<<8|b[o+3])>>>0;
+const cat=(...a)=>{a=a.filter(Boolean);const o=new Uint8Array(a.reduce((n,x)=>n+x.length,0));let p=0;for(const x of a){o.set(x,p);p+=x.length}return o};
+const be=n=>new Uint8Array([n>>>24&255,n>>>16&255,n>>>8&255,n&255]);
+const tag=t=>new Uint8Array([...t].map(c=>c.charCodeAt(0)));
+const mk=(t,...p)=>{const d=cat(...p);return cat(be(d.length+8),tag(t),d)};
+const dat=(f,d)=>mk('data',new Uint8Array([0,0,0,f,0,0,0,0]),d);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---------- MP3 / AAC (ID3v2.3 at the start) ---------- */
+function id3(b,author,jpeg,title){
+  let start=0;
+  if(b[0]==73&&b[1]==68&&b[2]==51){start=10+((b[6]&127)<<21|(b[7]&127)<<14|(b[8]&127)<<7|(b[9]&127))+(b[5]&16?10:0)}
+  const fr=(id,d)=>cat(tag(id),be(d.length),new Uint8Array(2),d);
+  const f=[];
+  const t16=s=>{const u=new Uint8Array(s.length*2+3);u.set([1,255,254]);for(let i=0;i<s.length;i++){u[3+i*2]=s.charCodeAt(i)&255;u[4+i*2]=s.charCodeAt(i)>>8}return u};
+  if(title)f.push(fr('TIT2',t16(title)));
+  if(author)f.push(fr('TPE1',t16(author)));
+  if(jpeg)f.push(fr('APIC',cat(new Uint8Array([0]),tag('image/jpeg'),new Uint8Array([0,3,0]),jpeg)));
+  const body=cat(...f),n=body.length;
+  const head=cat(tag('ID3'),new Uint8Array([3,0,0,n>>21&127,n>>14&127,n>>7&127,n&127]));
+  return cat(head,body,b.subarray(start));
+}
+
+/* ---------- M4A / MP4 (ilst atoms) ---------- */
+function boxes(b,s,e){const r=[];while(s+8<=e){let z=u32(b,s),h=8;if(z==1){z=u32(b,s+12);h=16}else if(z==0)z=e-s;if(z<h||s+z>e)break;r.push({t:String.fromCharCode(...b.subarray(s+4,s+8)),s,z,h});s+=z}return r}
+function patch(u,s,e,d){
+  const dv=new DataView(u.buffer,u.byteOffset,u.byteLength);
+  for(const x of boxes(u,s,e)){
+    if(['trak','mdia','minf','stbl'].includes(x.t))patch(u,x.s+8,x.s+x.z,d);
+    else if(x.t=='stco'){const n=u32(u,x.s+12);for(let i=0;i<n;i++){const o=x.s+16+4*i;dv.setUint32(o,u32(u,o)+d)}}
+    else if(x.t=='co64'){const n=u32(u,x.s+12);for(let i=0;i<n;i++){const o=x.s+16+8*i+4;dv.setUint32(o,u32(u,o)+d)}}
+  }
+}
+function mp4(b,author,jpeg,title){
+  const top=boxes(b,0,b.length),moov=top.find(x=>x.t=='moov'),mdat=top.find(x=>x.t=='mdat');
+  if(!moov)throw new Error('Not a valid M4A');
+  const sl=x=>b.subarray(x.s,x.s+x.z);
+  const kids=boxes(b,moov.s+8,moov.s+moov.z),udta=kids.find(x=>x.t=='udta');
+  const uk=udta?boxes(b,udta.s+8,udta.s+udta.z):[],meta=uk.find(x=>x.t=='meta');
+  let hdlr=null,items=[];
+  if(meta){
+    const m=boxes(b,meta.s+12,meta.s+meta.z),h=m.find(x=>x.t=='hdlr'),il=m.find(x=>x.t=='ilst');
+    if(h)hdlr=sl(h);
+    if(il)items=boxes(b,il.s+8,il.s+il.z).filter(x=>!(author&&x.t=='\u00A9ART')&&!(jpeg&&x.t=='covr')&&!(title&&x.t=='\u00A9nam')).map(sl);
+  }
+  if(!hdlr)hdlr=mk('hdlr',new Uint8Array(8),tag('mdir'),tag('appl'),new Uint8Array(9));
+  if(title)items.push(mk('\u00A9nam',dat(1,te.encode(title))));
+  if(author)items.push(mk('\u00A9ART',dat(1,te.encode(author))));
+  if(jpeg)items.push(mk('covr',dat(13,jpeg)));
+  const nMeta=mk('meta',new Uint8Array(4),hdlr,mk('ilst',...items));
+  const nUdta=mk('udta',...uk.filter(x=>x.t!='meta').map(sl),nMeta);
+  const nMoov=mk('moov',...kids.filter(x=>x.t!='udta').map(sl),nUdta);
+  if(mdat&&moov.s<mdat.s)patch(nMoov,8,nMoov.length,nMoov.length-moov.z);
+  return cat(b.subarray(0,moov.s),nMoov,b.subarray(moov.s+moov.z));
+}
+
+/* ---------- image -> JPEG ---------- */
+async function toJpeg(file){
+  const bm=await createImageBitmap(file),k=Math.min(1,700/Math.max(bm.width,bm.height));
+  const c=document.createElement('canvas');c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(bm,0,0,c.width,c.height);
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.9));
+  return{bytes:new Uint8Array(await blob.arrayBuffer()),url:URL.createObjectURL(blob)};
+}
+
+/* ---------- UI ---------- */
+const rows=[],list=document.getElementById('list'),allBtn=document.getElementById('all');
+const el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);c.forEach(x=>e.append(x));return e};
+
+function addRow(f){
+  const r={f,author:'',img:null};
+  const thumb=el('img',{className:'thumb',hidden:true,alt:''}),none=el('div',{className:'none'},'no image');
+  const imgIn=el('input',{type:'file',accept:'image/*'});
+  const au=el('input',{type:'text',placeholder:'Doctor name'});
+  const st=el('div',{className:'st'});
+  r.show=()=>{thumb.hidden=!r.img;none.hidden=!!r.img;if(r.img)thumb.src=r.img.url;au.value=r.author};
+  imgIn.onchange=async()=>{if(!imgIn.files[0])return;try{r.img=await toJpeg(imgIn.files[0]);r.show()}catch(e){st.textContent='Could not read that image.'}};
+  au.oninput=()=>r.author=au.value;
+  const bImg=el('button',{textContent:'Apply image to all'}),bAu=el('button',{textContent:'Apply author to all'});
+  bImg.onclick=()=>rows.forEach(x=>{x.img=r.img;x.show()});
+  bAu.onclick=()=>rows.forEach(x=>{x.author=r.author;x.show()});
+  const bDl=el('button',{textContent:'Download'});
+  bDl.onclick=()=>dl(r,st);
+  r.st=st;
+  const box=el('div',{className:'row'},
+    el('div',{className:'name'},f.name),
+    el('div',{className:'cover'},thumb,none,el('div',{},'Cover image',el('br'),imgIn)),
+    bImg,el('hr'),
+    el('label',{},'Author (doctor)',au),bAu,el('hr'),bDl,st);
+  list.append(box);rows.push(r);r.show();
+  allBtn.style.display='block';
+}
+
+async function build(r){
+  const author=r.author.trim();
+  if(!author&&!r.img)return r.f;
+  const b=new Uint8Array(await r.f.arrayBuffer());
+  const isMp4=b.length>12&&String.fromCharCode(...b.subarray(4,8))=='ftyp';
+  const title=r.f.name.replace(/\.[^.]+$/,'');
+  const out=isMp4?mp4(b,author,r.img&&r.img.bytes,title):id3(b,author,r.img&&r.img.bytes,title);
+  return new Blob([out],{type:r.f.type||'audio/mpeg'});
+}
+async function dl(r,st){
+  try{
+    st.textContent='Working…';
+    const blob=await build(r),a=el('a',{href:URL.createObjectURL(blob),download:r.f.name});
+    document.body.append(a);a.click();a.remove();
+    st.textContent='Done.';
+  }catch(e){st.textContent='Error: '+e.message}
+}
+document.getElementById('pick').onchange=e=>{[...e.target.files].forEach(addRow);e.target.value=''};
+allBtn.onclick=async()=>{for(const r of rows){await dl(r,r.st);await sleep(500)}};
+</script>
+</body>
+</html>
