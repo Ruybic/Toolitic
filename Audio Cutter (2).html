@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Audio Cutter</title>
+<style>
+:root{--bg:#d8d8d0;--fg:#111;--box:#f4f4ee;--line:#111;--btn:#c8c8c0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1a1a18;--fg:#e8e8e0;--box:#262622;--line:#e8e8e0;--btn:#3a3a35}}
+:root[data-theme="dark"]{--bg:#1a1a18;--fg:#e8e8e0;--box:#262622;--line:#e8e8e0;--btn:#3a3a35}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{background:var(--bg);color:var(--fg);font:18px/1.4 Georgia,"Times New Roman",serif;margin:0;padding:14px;max-width:640px}
+h1{font-size:26px;margin:0 0 4px;border-bottom:3px double var(--line)}
+p{margin:6px 0 12px}
+.row{background:var(--box);border:2px solid var(--line);padding:10px;margin:12px 0}
+button,.btn{font:inherit;background:var(--btn);color:var(--fg);border:2px outset var(--line);padding:10px 12px;margin:6px 6px 0 0;cursor:pointer;display:inline-block;text-decoration:none}
+button:active{border-style:inset}
+button.big{width:100%;margin:6px 0 0;font-weight:bold}
+canvas{width:100%;height:60px;display:block;touch-action:none;border:2px solid var(--line);margin:8px 0 4px}
+.clock{font-family:"Courier New",monospace}
+.item{border-top:1px solid var(--line);padding:6px 0;font-family:"Courier New",monospace;font-size:16px}
+audio{width:100%;margin-top:8px}
+#st{margin-top:8px}
+</style>
+</head>
+<body>
+<h1>AUDIO CUTTER</h1>
+<p>Remove parts you don't want from a recording. Works on MP3, M4A and AAC. Nothing is uploaded.</p>
+<input type="file" id="pick" accept="audio/*,.mp3,.m4a,.aac">
+
+<div id="app" hidden>
+  <div class="row">
+    <div id="nm" style="font-weight:bold;word-break:break-all"></div>
+    <canvas id="tl"></canvas>
+    <div class="clock" id="clock"></div>
+    <button id="back">-5s</button><button id="pp">Play</button><button id="fwd">+5s</button>
+    <p style="font-size:15px">Tap the bar to jump. Play skips every cut part, so you hear the final result.</p>
+  </div>
+
+  <div class="row">
+    <b>Cut a part out</b>
+    <p id="hint" style="margin:4px 0">1. Play to where the part starts, press "Start cut".<br>2. Play to where it ends, press "End cut".<br>3. It plays just a few seconds around the cut so you can check it.</p>
+    <button class="big" id="bs">Start cut here</button>
+    <button class="big" id="be">End cut here</button>
+    <button id="bb">Delete everything before here</button>
+    <button id="ba">Delete everything after here</button>
+  </div>
+
+  <div class="row"><b>Parts to remove</b> <span style="font-size:15px">(tap one to hear its join)</span><div id="cuts"></div></div>
+
+  <div class="row">
+    <button class="big" id="ex">MAKE NEW FILE</button>
+    <div id="st"></div><div id="out"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const au=new Audio();au.preload='auto';
+let file,dur=0,cuts=[],pend=null,plan=null;
+const fmt=t=>{t=Math.max(0,t);const h=t/3600|0,m=(t%3600)/60|0,s=(t%60).toFixed(1).padStart(4,'0');return(h?h+':'+String(m).padStart(2,'0'):m)+':'+s};
+const say=t=>$('st').textContent=t;
+
+$('pick').onchange=e=>{
+  file=e.target.files[0];if(!file)return;
+  au.src=URL.createObjectURL(file);
+  au.onloadedmetadata=()=>{dur=au.duration;cuts=[];pend=null;$('nm').textContent=file.name;$('app').hidden=false;$('out').innerHTML='';say('');ui()};
+};
+
+/* playback: skips cut parts */
+function loop(){
+  if(au.paused){draw();return}
+  const t=au.currentTime;
+  if(plan.to!=null&&t>=plan.to){au.pause();draw();return}
+  const c=cuts.find(c=>t>=c.s&&t<c.e);if(c)au.currentTime=c.e;
+  draw();requestAnimationFrame(loop);
+}
+function play(from,to){plan={to};if(from!=null)au.currentTime=from;au.play();loop()}
+$('pp').onclick=()=>au.paused?play(null,null):au.pause();
+$('back').onclick=()=>{au.currentTime=Math.max(0,au.currentTime-5);draw()};
+$('fwd').onclick=()=>{au.currentTime=Math.min(dur,au.currentTime+5);draw()};
+au.onpause=au.onplay=au.onseeked=au.onended=()=>draw();
+
+/* cuts */
+function addCut(s,e){
+  if(e-s<.2)return say('That part is too short.');
+  say('');cuts.push({s,e});cuts.sort((a,b)=>a.s-b.s);
+  const r=[];for(const c of cuts){const l=r[r.length-1];if(l&&c.s<=l.e)l.e=Math.max(l.e,c.e);else r.push({...c})}
+  cuts=r;pend=null;ui();
+  play(Math.max(0,s-4),Math.min(dur,e+4));say('Playing the join so you can check it.');
+}
+$('bs').onclick=()=>{pend=au.currentTime;say('Cut starts at '+fmt(pend)+'. Now go to where it ends and press "End cut here".');draw()};
+$('be').onclick=()=>{
+  if(pend==null)return say('Press "Start cut here" first.');
+  const t=au.currentTime;addCut(Math.min(pend,t),Math.max(pend,t));
+};
+$('bb').onclick=()=>addCut(0,au.currentTime);
+$('ba').onclick=()=>addCut(au.currentTime,dur);
+function ui(){
+  const box=$('cuts');box.innerHTML='';
+  if(!cuts.length)box.textContent='Nothing yet.';
+  cuts.forEach((c,i)=>{
+    const d=document.createElement('div');d.className='item';
+    d.append(`${fmt(c.s)}  to  ${fmt(c.e)}`,document.createElement('br'));
+    d.style.cursor='pointer';d.onclick=()=>play(Math.max(0,c.s-4),Math.min(dur,c.e+4));
+    const r=document.createElement('button');r.textContent='Remove';
+    r.onclick=e=>{e.stopPropagation();cuts.splice(i,1);ui()};
+    d.append(r);box.append(d);
+  });
+  draw();
+}
+
+/* timeline */
+const tl=$('tl');
+function draw(){
+  if(!dur)return;
+  const dpr=devicePixelRatio||1,w=tl.clientWidth*dpr,h=tl.clientHeight*dpr;
+  if(tl.width!=w)tl.width=w;if(tl.height!=h)tl.height=h;
+  const g=tl.getContext('2d'),cs=getComputedStyle(document.documentElement),x=t=>t/dur*w;
+  g.fillStyle=cs.getPropertyValue('--box');g.fillRect(0,0,w,h);
+  g.fillStyle='rgba(210,0,0,.5)';cuts.forEach(c=>g.fillRect(x(c.s),0,x(c.e)-x(c.s),h));
+  if(pend!=null){g.fillStyle='rgba(0,90,255,.4)';const a=Math.min(pend,au.currentTime),b=Math.max(pend,au.currentTime);g.fillRect(x(a),0,x(b)-x(a),h)}
+  g.fillStyle=cs.getPropertyValue('--fg');g.fillRect(Math.min(w-3*dpr,x(au.currentTime)),0,3*dpr,h);
+  $('clock').textContent=fmt(au.currentTime)+' / '+fmt(dur);
+  $('pp').textContent=au.paused?'Play':'Pause';
+}
+const seek=e=>{const r=tl.getBoundingClientRect();au.currentTime=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width))*dur;draw()};
+tl.onpointerdown=e=>{tl.setPointerCapture(e.pointerId);seek(e)};
+tl.onpointermove=e=>{if(e.buttons)seek(e)};
+addEventListener('resize',draw);
+
+/* export */
+function wavBlob(o,sr){
+  const b=new DataView(new ArrayBuffer(44+o.length*2)),s=(p,t)=>[...t].forEach((c,i)=>b.setUint8(p+i,c.charCodeAt(0)));
+  s(0,'RIFF');b.setUint32(4,36+o.length*2,true);s(8,'WAVEfmt ');b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);
+  b.setUint32(24,sr,true);b.setUint32(28,sr*2,true);b.setUint16(32,2,true);b.setUint16(34,16,true);s(36,'data');b.setUint32(40,o.length*2,true);
+  new Int16Array(b.buffer,44).set(o);return new Blob([b],{type:'audio/wav'});
+}
+$('ex').onclick=async()=>{
+  if(!cuts.length)return say('Add at least one part to remove first.');
+  const segs=[];let p=0;
+  for(const c of cuts){if(c.s>p)segs.push([p,c.s]);p=c.e}if(p<dur)segs.push([p,dur]);
+  if(!segs.length)return say('Everything is cut, nothing would be left.');
+  $('out').innerHTML='';
+  try{
+    say('Reading the file… long recordings can take a minute.');
+    const ctx=new(window.AudioContext||window.webkitAudioContext)({sampleRate:22050});
+    const ab=await ctx.decodeAudioData(await file.arrayBuffer());ctx.close();
+    const sr=ab.sampleRate,ch=[...Array(ab.numberOfChannels)].map((_,i)=>ab.getChannelData(i));
+    const rg=segs.map(([s,e])=>[Math.round(s*sr),Math.min(ab.length,Math.round(e*sr))]);
+    const out=new Int16Array(rg.reduce((a,[s,e])=>a+Math.max(0,e-s),0)),F=Math.round(sr*.005);let o=0;
+    for(const[i0,i1]of rg){
+      const L=i1-i0;
+      for(let i=0;i<L;i++){
+        let v=0;for(const d of ch)v+=d[i0+i];v/=ch.length;
+        if(i0>0&&i<F)v*=i/F;if(i1<ab.length-1&&L-i<=F)v*=(L-i)/F;
+        out[o++]=Math.max(-1,Math.min(1,v))*32767;
+      }
+    }
+    let blob,ext;
+    if(window.lamejs){
+      const enc=new lamejs.Mp3Encoder(1,sr,64),parts=[],B=1152*20;
+      for(let i=0,k=0;i<out.length;i+=B,k++){
+        parts.push(enc.encodeBuffer(out.subarray(i,i+B)));
+        if(k%40==0){say('Making the file… '+Math.round(i/out.length*100)+'%');await sleep(0)}
+      }
+      parts.push(enc.flush());blob=new Blob(parts,{type:'audio/mpeg'});ext='mp3';
+    }else{blob=wavBlob(out,sr);ext='wav'}
+    const url=URL.createObjectURL(blob),name=file.name.replace(/\.[^.]+$/,'')+' (edited).'+ext;
+    say('Done. '+(blob.size/1048576).toFixed(1)+' MB, '+fmt(out.length/sr)+' long.');
+    const a=document.createElement('a');a.className='btn';a.href=url;a.download=name;a.textContent='Download '+name;
+    const pl=document.createElement('audio');pl.controls=true;pl.src=url;
+    $('out').append(a,pl);
+  }catch(e){say('Failed: '+(e&&e.message||'could not read this file')+'. Very long files can run out of memory on a phone.')}
+};
+</script>
+</body>
+</html>
