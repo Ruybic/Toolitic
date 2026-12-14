@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slides to A4</title>
+<meta name="claude:search" content="A small retro-styled tool that takes PDF lecture slides and merges them onto A4 pages, either 2 slides or 4 slides per page, like a printable handout. Runs entirely in the browser; each file downloads as the original name plus A4. Also known as a PDF handout maker, n-up PDF or slide printer.">
+<style>
+:root{--bg:#d8d8d0;--fg:#111;--box:#f4f4ee;--line:#111;--btn:#c8c8c0;--link:#00c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1a1a18;--fg:#e8e8e0;--box:#262622;--line:#e8e8e0;--btn:#3a3a35;--link:#8af}}
+:root[data-theme="dark"]{--bg:#1a1a18;--fg:#e8e8e0;--box:#262622;--line:#e8e8e0;--btn:#3a3a35;--link:#8af}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{background:var(--bg);color:var(--fg);font:17px/1.4 Georgia,"Times New Roman",serif;margin:0;padding:14px;max-width:640px}
+h1{font-size:26px;margin:0 0 4px;border-bottom:3px double var(--line)}
+p{margin:6px 0 12px}
+.row{background:var(--box);border:2px solid var(--line);padding:10px;margin:12px 0}
+.name{font-weight:bold;word-break:break-all}
+.meta{font-size:14px;margin-top:2px}
+button{font:inherit;background:var(--btn);color:var(--fg);border:2px outset var(--line);padding:4px 10px;margin:4px 4px 0 0;cursor:pointer}
+button:active{border-style:inset}
+button.on{border-style:inset;font-weight:bold;text-decoration:underline}
+button:disabled{opacity:.5;cursor:default}
+select{font:inherit;background:var(--box);color:var(--fg);border:2px inset var(--line);padding:3px;margin-left:6px}
+label{display:block;margin-top:8px}
+label.chk{display:flex;align-items:center;gap:8px}
+input[type=checkbox]{width:18px;height:18px;margin:0}
+.st{font-size:14px;margin-top:6px}
+.lay{margin-top:8px}
+hr{border:0;border-top:1px solid var(--line)}
+#all{display:none;font-weight:bold}
+</style>
+</head>
+<body>
+<h1>SLIDES TO A4</h1>
+<p>Pick your PDF slides. Choose 2 or 4 slides per A4 page, then download. The new file keeps the same name with “A4” added.</p>
+<input type="file" id="pick" multiple accept="application/pdf,.pdf">
+<div id="list"></div>
+<button id="all">DOWNLOAD ALL</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+const A4W=595.28,A4H=841.89,MARGIN=24,GAP=14;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);c.forEach(x=>e.append(x));return e};
+const rows=[],list=document.getElementById('list'),allBtn=document.getElementById('all');
+
+/* ---------- layout ---------- */
+function grid(n,landscape){
+  const W=landscape?A4H:A4W,H=landscape?A4W:A4H;
+  const cols=n==4?2:1,rws=n==4?2:n;
+  const cw=(W-2*MARGIN-GAP*(cols-1))/cols,ch=(H-2*MARGIN-GAP*(rws-1))/rws;
+  return{W,H,cols,rws,cw,ch};
+}
+function fit(g,w,h){return Math.min(g.cw/w,g.ch/h)}
+function pickLandscape(mode,n,w,h){
+  if(mode=='portrait')return false;
+  if(mode=='landscape')return true;
+  return fit(grid(n,true),w,h)>fit(grid(n,false),w,h);
+}
+
+async function build(r){
+  const {PDFDocument,rgb}=PDFLib;
+  const src=await PDFDocument.load(r.bytes,{ignoreEncryption:true});
+  const out=await PDFDocument.create();
+  const emb=await out.embedPdf(src,src.getPageIndices());
+  const n=r.n,land=pickLandscape(r.orient,n,emb[0].width,emb[0].height),g=grid(n,land);
+  for(let i=0;i<emb.length;i+=n){
+    const page=out.addPage([g.W,g.H]);
+    for(let k=0;k<n&&i+k<emb.length;k++){
+      const e=emb[i+k],s=fit(g,e.width,e.height),w=e.width*s,h=e.height*s;
+      const col=k%g.cols,rw=Math.floor(k/g.cols);
+      const x=MARGIN+col*(g.cw+GAP)+(g.cw-w)/2;
+      const y=g.H-MARGIN-rw*(g.ch+GAP)-g.ch+(g.ch-h)/2;
+      page.drawPage(e,{x,y,width:w,height:h});
+      if(r.border)page.drawRectangle({x,y,width:w,height:h,borderColor:rgb(.4,.4,.4),borderWidth:.6});
+    }
+  }
+  return new Blob([await out.save()],{type:'application/pdf'});
+}
+
+/* ---------- saving ---------- */
+async function save(blob,name){
+  let d=null;
+  try{d=window.claude&&await claude.use('downloads')}catch(e){}
+  if(d){await d.save({filename:name,data:blob});return}
+  const a=el('a',{href:URL.createObjectURL(blob),download:name});
+  document.body.append(a);a.click();a.remove();
+}
+const outName=f=>f.name.replace(/\.pdf$/i,'')+' A4.pdf';
+
+async function dl(r){
+  const st=r.st;
+  try{
+    st.textContent='Working…';
+    const blob=await build(r);
+    await save(blob,outName(r.f));
+    st.textContent='Done: '+outName(r.f);
+  }catch(e){
+    st.textContent=e&&e.code=='declined'?'Download cancelled.':'Error: '+((e&&e.message)||'could not build the PDF');
+  }
+}
+
+/* ---------- UI ---------- */
+function addRow(f){
+  const r={f,n:2,orient:'auto',border:true,bytes:null};
+  const st=el('div',{className:'st'}),meta=el('div',{className:'meta'},'Reading…');
+  r.st=st;
+  const b2=el('button',{textContent:'2 per page'}),b4=el('button',{textContent:'4 per page'});
+  const sel=el('select',{},
+    el('option',{value:'auto',textContent:'Auto (best fit)'}),
+    el('option',{value:'portrait',textContent:'Portrait'}),
+    el('option',{value:'landscape',textContent:'Landscape'}));
+  const chk=el('input',{type:'checkbox',checked:true});
+  r.show=()=>{b2.className=r.n==2?'on':'';b4.className=r.n==4?'on':'';sel.value=r.orient;chk.checked=r.border;
+    if(r.pages)meta.textContent=r.pages+' slides → '+Math.ceil(r.pages/r.n)+' A4 pages'};
+  b2.onclick=()=>{r.n=2;r.show()};
+  b4.onclick=()=>{r.n=4;r.show()};
+  sel.onchange=()=>r.orient=sel.value;
+  chk.onchange=()=>r.border=chk.checked;
+  const bAll=el('button',{textContent:'Apply settings to all'});
+  bAll.onclick=()=>rows.forEach(x=>{x.n=r.n;x.orient=r.orient;x.border=r.border;x.show()});
+  const bDl=el('button',{textContent:'Download',disabled:true});
+  bDl.onclick=()=>dl(r);
+  r.bDl=bDl;
+  const box=el('div',{className:'row'},
+    el('div',{className:'name'},f.name),meta,
+    el('div',{className:'lay'},b2,b4),
+    el('label',{},'Page orientation',sel),
+    el('label',{className:'chk'},chk,'Thin border around each slide'),
+    bAll,el('hr'),bDl,st);
+  list.append(box);rows.push(r);r.show();
+  allBtn.style.display='block';
+  (async()=>{
+    try{
+      r.bytes=new Uint8Array(await f.arrayBuffer());
+      const d=await PDFLib.PDFDocument.load(r.bytes,{ignoreEncryption:true});
+      r.pages=d.getPageCount();
+      if(!r.pages)throw new Error('empty');
+      bDl.disabled=false;r.show();
+    }catch(e){meta.textContent='';st.textContent='Could not read this PDF.'}
+  })();
+}
+
+document.getElementById('pick').onchange=e=>{[...e.target.files].forEach(addRow);e.target.value=''};
+allBtn.onclick=async()=>{for(const r of rows){if(!r.bDl.disabled){await dl(r);await sleep(500)}}};
+</script>
+</body>
+</html>
